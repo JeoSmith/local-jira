@@ -1,6 +1,7 @@
 # 스토리 인덱스
 
-`../prd/backlog-sprint.md`의 요구사항 R1~R26을 42개 스토리로 분해한 결과다.
+`../prd/backlog-sprint.md`의 요구사항 R1~R26을 42개 스토리로 분해한 결과이며,
+그 뒤에 붙은 R27~R30(런처·배색·프로젝트 등록)까지 45개다.
 각 파일은 `../../8_templates/story.md`(HPMS) 형식을 따르며, 인수 조건은 PRD §10의 AC를 구현 단위로 잘게 푼 것이다.
 
 ## 마일스톤별
@@ -67,7 +68,7 @@
 | [r19b](r19b-unresolved-comment-gating.md) | R19 | 미해결 게이팅 |
 | [r20](r20-sprint-burndown.md) | R20 | 번다운·완료율 |
 
-### M5 — 부가 (5건)
+### M5 — 부가 (8건)
 
 | 스토리 | R | 내용 |
 |---|---|---|
@@ -76,6 +77,9 @@
 | [r23](r23-git-commit-trailer-link.md) | R23 | 커밋 트레일러 스캔 |
 | [r24a](r24a-keyboard-shortcuts-command-palette.md) | R24 | 단축키·커맨드 팔레트 |
 | [r24b](r24b-export-csv-json.md) | R24 | CSV/JSON 내보내기 |
+| [r27](r27-desktop-launcher.md) | R27 | 데스크톱 런처 |
+| [r28](r28-hpms-palette.md) | R28 | HPMS 배색 |
+| [r30](r30-project-registry.md) | R30 | 프로젝트 등록·선택 화면 |
 
 ## 읽는 순서 (M1 착수 시)
 

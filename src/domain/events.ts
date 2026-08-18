@@ -47,7 +47,7 @@ export interface EventActor {
 
 export interface EventInput {
   verb: Verb;
-  targetKind: "issue" | "sprint" | "user" | "comment" | "run" | "board";
+  targetKind: "issue" | "sprint" | "user" | "comment" | "run" | "board" | "project";
   targetUid: string | null;
   actor: EventActor;
   /** Values before and after, already stripped of anything secret. */

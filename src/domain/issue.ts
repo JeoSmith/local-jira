@@ -47,7 +47,13 @@ export type IssueErrorCode =
   | "E_SPRINT_NOT_DELETABLE"
   | "E_UNKNOWN_SPRINT"
   | "E_SPRINT_CLOSED"
-  | "E_INVALID_CARRY_OVER";
+  | "E_INVALID_CARRY_OVER"
+  // Raised by project registration, which reuses bootstrap's field validators
+  // (r30). Carried here so the HTTP layer maps them to 400 like every other
+  // bad field rather than letting a BootstrapInputError escape as a 500.
+  | "E_INVALID_PROJECT_KEY"
+  | "E_INVALID_PROJECT_NAME"
+  | "E_INVALID_TIMEZONE";
 
 export class IssueError extends Error {
   readonly code: IssueErrorCode;

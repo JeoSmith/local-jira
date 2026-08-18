@@ -30,6 +30,57 @@
         </div>
       </section>
 
+      <section id="projects-view" class="projects-view" hidden aria-label="프로젝트">
+        <header class="topbar">
+          <div class="brand-lockup">
+            <span class="brand-mark">LJ</span>
+            <span>Local Jira</span>
+          </div>
+          <div class="topbar-actions">
+            <button id="new-project" type="button" class="ghost-button primary" hidden>새 프로젝트</button>
+            <span id="projects-live" class="live-status"><i></i> 연결 중</span>
+            <span class="divider" aria-hidden="true"></span>
+            <span id="projects-user" class="user-name"></span>
+            <button id="projects-logout" class="text-button" type="button">로그아웃</button>
+          </div>
+        </header>
+
+        <div class="board-heading">
+          <div>
+            <p class="eyebrow">PROJECTS</p>
+            <h1>진행 중인 프로젝트</h1>
+            <p id="projects-summary" class="summary">프로젝트를 불러오는 중입니다.</p>
+          </div>
+        </div>
+
+        <div id="projects-error" class="notice error" role="alert" hidden></div>
+        <div id="projects-empty" class="empty-state" hidden>
+          <h2>아직 프로젝트가 없습니다.</h2>
+          <p id="projects-empty-detail">관리자가 프로젝트를 만들면 여기에 나타납니다.</p>
+        </div>
+        <div id="project-grid" class="project-grid"></div>
+      </section>
+
+      <div id="project-backdrop" class="palette-backdrop" hidden>
+        <form id="project-form" class="palette create-form" aria-label="새 프로젝트">
+          <h2 class="detail-section">새 프로젝트</h2>
+          <label for="project-key">키</label>
+          <input id="project-key" type="text" maxlength="10" autocapitalize="characters"
+                 placeholder="ORC" required>
+          <p class="form-hint">대문자와 숫자 2~10자. 이슈 키가 <code>ORC-1</code>처럼 이 접두어로 붙고,
+             나중에 바꾸기 어렵습니다.</p>
+          <label for="project-name">이름</label>
+          <input id="project-name" type="text" maxlength="100" placeholder="ORCEVOLVES" required>
+          <label for="project-timezone">타임존</label>
+          <input id="project-timezone" type="text" placeholder="비워 두면 보드와 동일">
+          <p id="project-error" class="form-error" role="alert" hidden></p>
+          <div class="form-actions">
+            <button type="button" id="project-cancel" class="ghost-button">취소</button>
+            <button type="submit" id="project-submit">만들기</button>
+          </div>
+        </form>
+      </div>
+
       <section id="board-view" class="board-view" hidden>
         <header class="topbar">
           <div class="brand-lockup">
@@ -37,6 +88,7 @@
             <span>Local Jira</span>
           </div>
           <div class="topbar-actions">
+          <button id="back-to-projects" type="button" class="ghost-button">← 프로젝트</button>
           <button id="new-issue" type="button" class="ghost-button primary" hidden>신규</button>
           <button id="export-button" type="button" class="ghost-button">내보내기</button>
           <button id="git-badge" type="button" class="git-badge" hidden aria-expanded="false"></button>

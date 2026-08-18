@@ -16,15 +16,21 @@ export type Capability =
   | "index:rebuild"
   | "index:verify"
   | "sprint:write"
+  | "project:write"
   | "claim:release"
   | "user:manage"
   | "token:manage";
 
 const CAPABILITIES: Record<Role, Capability[]> = {
+  // `project:write` is admin-only, unlike `sprint:write`. A project key is
+  // permanent in a way a sprint is not: it names a directory, prefixes every
+  // issue key minted under it, and goes to a shared branch where other clones
+  // will index it. Sprints can be created and deleted freely; a project that
+  // turns out to be a typo leaves former_keys behind on every issue in it.
   admin: [
     "issue:read", "issue:write", "issue:delete", "issue:rank",
     "claim:release", "user:manage", "token:manage",
-    "index:rebuild", "index:verify", "sprint:write",
+    "index:rebuild", "index:verify", "sprint:write", "project:write",
   ],
   // S1-D11: a member may delete anyone's issue. The event names who did it and
   // the file is in git, so the damage is visible and reversible; restricting it
