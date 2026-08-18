@@ -77,9 +77,19 @@ export function presentedToken(fromFlag: string | undefined): string | null {
  * wrong, and an orphaned one means the account left `users.yaml` — which is
  * exactly how removing a line from that file ends access everywhere at once.
  */
+/**
+ * `scope: null` means no scope in §6.4's fixed seven covers this command.
+ *
+ * The server answers that case by refusing tokens outright (`guard` passes
+ * null and every PAT is turned away), but the CLI has no session to fall back
+ * on — a token is the only way it can say who is acting. So here null skips
+ * the scope check and leaves the decision to the caller's role, which is what
+ * `project create` then requires to be admin. The authority is the same one
+ * the server uses; only the credential differs.
+ */
 export function resolveCliActor(
   board: BoardHandle,
-  options: { token: string | null; scope: TokenScope },
+  options: { token: string | null; scope: TokenScope | null },
 ): CliActor {
   if (options.token === null) {
     throw new CliAuthError(
@@ -106,7 +116,7 @@ export function resolveCliActor(
       );
     }
 
-    if (!found.record.scopes.includes(options.scope)) {
+    if (options.scope !== null && !found.record.scopes.includes(options.scope)) {
       // Before the write, and without touching the file. A command that is
       // going to be refused must not leave half its effect behind.
       throw new CliAuthError(

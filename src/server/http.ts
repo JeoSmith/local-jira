@@ -79,6 +79,7 @@ import {
   startSprint,
   updateSprint,
 } from "../domain/sprint.ts";
+import { createProject, listProjects } from "../domain/project.ts";
 import {
   isRankField,
   moveIssue,
@@ -713,6 +714,23 @@ async function handle(
       });
     });
   }
+  // ── projects (r30) ────────────────────────────────────────────────────
+  // Ahead of the /projects/:key/... patterns below so the collection is matched
+  // exactly rather than by a regex that would read "projects" as a key.
+  if (route === "GET /projects") {
+    return guard(response, authed, "issue:read", "issue:read", () => {
+      respondJson(response, 200, { projects: listProjects(authed.board) });
+    });
+  }
+  if (route === "POST /projects") {
+    // No token scope covers this: the seven in §6.4 are about using a board,
+    // and creating a project is shaping one. A PAT reaches this route only to
+    // be refused, which is what passing `null` means here.
+    return guard(response, authed, "project:write", null, () =>
+      createProjectRoute(request, response, authed),
+    );
+  }
+
   // ── sprints (r05a) ────────────────────────────────────────────────────
   const sprintCollection = /^\/projects\/([^/]+)\/sprints$/.exec(url.pathname);
   if (sprintCollection && request.method === "GET") {
@@ -2830,6 +2848,29 @@ async function moveIssuesRoute(
     publishIssueChange(context, key, null, "updated");
   }
   respondJson(response, failed.length === 0 ? 200 : 207, { moved, failed });
+}
+
+async function createProjectRoute(
+  request: http.IncomingMessage,
+  response: http.ServerResponse,
+  context: RequestContext,
+): Promise<void> {
+  const body = await readJson(request);
+  try {
+    const project = await createProject(
+      context.writable,
+      {
+        key: typeof body.key === "string" ? body.key : "",
+        name: typeof body.name === "string" ? body.name : "",
+        timezone: typeof body.timezone === "string" ? body.timezone : undefined,
+      },
+      actorOf(context),
+    );
+    response.setHeader("Location", `/projects/${encodeURIComponent(project.key)}/board`);
+    respondJson(response, 201, project);
+  } catch (error) {
+    return handleWriteError(error, response);
+  }
 }
 
 async function createSprintRoute(

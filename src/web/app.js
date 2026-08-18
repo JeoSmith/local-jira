@@ -19,13 +19,23 @@ const STATUS_LABELS = {
 };
 
 const state = { issues: [], user: null, source: null, detail: null, integrityOpen: false,
-  view: "board", board: null, dragging: null, git: null };
+  view: "board", board: null, dragging: null, git: null,
+  // The registry, not a set derived from the issues that happen to exist. A
+  // project with no issues yet is exactly the one a person needs to see and
+  // open — deriving the list from issue keys made it invisible, so the first
+  // issue could never be created in it (r30).
+  projects: [], project: null };
 const $ = (selector) => document.querySelector(selector);
 
 document.addEventListener("DOMContentLoaded", boot);
 $("#login-form").addEventListener("submit", login);
 $("#logout-button").addEventListener("click", logout);
-$("#project-filter").addEventListener("change", renderBoard);
+$("#project-filter").addEventListener("change", onProjectFilterChange);
+$("#back-to-projects").addEventListener("click", () => void showProjects());
+$("#projects-logout").addEventListener("click", logout);
+$("#new-project").addEventListener("click", openProjectForm);
+$("#project-cancel").addEventListener("click", closeProjectForm);
+$("#project-form").addEventListener("submit", submitProject);
 $("#detail-close").addEventListener("click", closeDetail);
 $("#integrity-banner").addEventListener("click", toggleIntegrity);
 $("#settings-toggle").addEventListener("click", toggleSettings);
@@ -63,8 +73,8 @@ $("#timeline-more").addEventListener("click", () => void loadActivity(true));
 async function boot() {
   try {
     const payload = await api("/me");
-    showBoard(payload.user);
-    await refreshIssues();
+    state.user = payload.user;
+    await showProjects();
     await refreshIntegrity();
     await refreshGit();
     connectEvents();
@@ -90,8 +100,8 @@ async function login(event) {
       method: "POST",
       body: { id: form.get("id"), password: form.get("password") },
     });
-    showBoard(payload.user);
-    await refreshIssues();
+    state.user = payload.user;
+    await showProjects();
     await refreshIntegrity();
     await refreshGit();
     connectEvents();
@@ -112,17 +122,118 @@ async function logout() {
 
 function showLogin(message) {
   $("#board-view").hidden = true;
+  $("#projects-view").hidden = true;
+  $("#project-backdrop").hidden = true;
   $("#login-view").hidden = false;
   $("#login-error").textContent = message;
   $("#login-error").hidden = !message;
 }
 
-function showBoard(user) {
-  state.user = user;
+function showBoard() {
   $("#login-view").hidden = true;
+  $("#projects-view").hidden = true;
   $("#board-view").hidden = false;
-  $("#user-name").textContent = user.displayName || user.id;
+  $("#user-name").textContent = state.user.displayName || state.user.id;
   refreshCreateAffordance();
+}
+
+/**
+ * The landing screen: which project, before which issue.
+ *
+ * A board is one project's work, so asking "which one" first is the honest
+ * order — the old entry point opened whichever project the first issue in the
+ * index happened to belong to, which is not a choice anybody made.
+ */
+async function showProjects() {
+  state.project = null;
+  state.board = null;
+  $("#login-view").hidden = true;
+  $("#board-view").hidden = true;
+  $("#projects-view").hidden = false;
+  $("#projects-user").textContent = state.user.displayName || state.user.id;
+  $("#new-project").hidden = !canCreateProject();
+  await refreshProjects();
+}
+
+function canCreateProject() {
+  // Mirrors the server's `project:write`, which is admin-only. Showing the
+  // button to a member would offer an action the server will refuse.
+  return state.user?.role === "admin";
+}
+
+async function refreshProjects() {
+  try {
+    const payload = await api("/projects");
+    state.projects = payload.projects;
+    renderProjects();
+    $("#projects-error").hidden = true;
+  } catch (error) {
+    if (error.status === 401) {
+      state.source?.close();
+      state.source = null;
+      showLogin("세션이 만료되었습니다. 다시 로그인해 주세요.");
+      return;
+    }
+    $("#projects-error").textContent = error.message || "프로젝트를 불러오지 못했습니다.";
+    $("#projects-error").hidden = false;
+  }
+}
+
+function renderProjects() {
+  const grid = $("#project-grid");
+  grid.replaceChildren();
+
+  const projects = state.projects;
+  $("#projects-empty").hidden = projects.length !== 0;
+  $("#projects-empty-detail").textContent = canCreateProject()
+    ? "위 [새 프로젝트]로 첫 프로젝트를 만드세요."
+    : "관리자가 프로젝트를 만들면 여기에 나타납니다.";
+  grid.hidden = projects.length === 0;
+
+  const open = projects.reduce((total, project) => total + project.open, 0);
+  $("#projects-summary").textContent =
+    `${projects.length}개 프로젝트 · 미완료 ${open}건`;
+
+  for (const project of projects) {
+    const card = element("button", "project-card");
+    card.type = "button";
+    card.setAttribute("aria-label", `${project.name || project.key} 보드 열기`);
+
+    const head = element("div", "project-card-head");
+    head.append(element("span", "project-key", project.key));
+    if (project.activeSprint) {
+      head.append(element("span", "project-sprint",
+        project.activeSprint.name || project.activeSprint.id));
+    }
+    card.append(head);
+    card.append(element("h2", "project-name", project.name || project.key));
+
+    const facts = element("p", "project-facts");
+    // Both numbers, because "12 issues" and "12 still open" are different
+    // things and a card showing only the total hides whether it is finished.
+    facts.append(element("strong", "", String(project.open)));
+    facts.append(document.createTextNode(` 미완료 / ${project.issues} 전체`));
+    card.append(facts);
+
+    if (project.timezone) {
+      card.append(element("p", "project-timezone", project.timezone));
+    }
+    card.addEventListener("click", () => void enterProject(project.key));
+    grid.append(card);
+  }
+}
+
+/** Opens one project's board. The filter is now a selection, not a filter. */
+async function enterProject(key) {
+  state.project = key;
+  showBoard();
+  const select = $("#project-filter");
+  if (![...select.options].some((option) => option.value === key)) {
+    select.add(new Option(key, key));
+  }
+  select.value = key;
+  await refreshIssues();
+  await refreshBurndown();
 }
 
 async function refreshIssues() {
@@ -147,11 +258,20 @@ async function refreshIssues() {
 
 function updateProjectFilter() {
   const select = $("#project-filter");
-  const selected = select.value;
-  const projects = [...new Set(state.issues.map((issue) => issue.project))].sort();
-  select.replaceChildren(new Option("모든 프로젝트", ""));
+  const selected = state.project ?? select.value;
+  // From the registry, so a project with no issues yet still appears. Deriving
+  // this from `state.issues` meant an empty project was missing from its own
+  // board's picker (r30).
+  const projects = state.projects.map((project) => project.key);
+  select.replaceChildren();
   for (const project of projects) select.add(new Option(project, project));
-  select.value = projects.includes(selected) ? selected : "";
+  if (projects.includes(selected)) select.value = selected;
+}
+
+async function onProjectFilterChange() {
+  const key = $("#project-filter").value;
+  if (key && key !== state.project) return void enterProject(key);
+  renderBoard();
 }
 
 function renderBoard() {
@@ -370,7 +490,7 @@ async function switchView(view) {
  * is a separate tab rather than a filter so neither pretends to be the other.
  */
 async function loadBoard() {
-  const project = $("#project-filter").value || state.issues[0]?.project;
+  const project = state.project ?? $("#project-filter").value;
   if (!project) {
     state.board = null;
     return;
@@ -1166,7 +1286,12 @@ async function refreshIndexFacts() {
 async function refreshBurndown() {
   let sprints;
   try {
-    sprints = await api("/projects/LJ/sprints?status=ACTIVE");
+    // The project being viewed, not a key baked in at authoring time. The
+    // hardcoded "LJ" here showed the wrong burndown on every other project.
+    if (!state.project) return;
+    sprints = await api(
+      `/projects/${encodeURIComponent(state.project)}/sprints?status=ACTIVE`,
+    );
   } catch {
     return;
   }
@@ -1876,6 +2001,57 @@ function canCreate() {
   return state.user?.role === "admin" || state.user?.role === "member";
 }
 
+const projectForm = { restore: null };
+
+function openProjectForm() {
+  if (!canCreateProject()) return;
+  projectForm.restore = document.activeElement;
+  $("#project-error").hidden = true;
+  $("#project-form").reset();
+  $("#project-backdrop").hidden = false;
+  $("#project-key").focus();
+}
+
+function closeProjectForm() {
+  $("#project-backdrop").hidden = true;
+  projectForm.restore?.focus?.();
+  projectForm.restore = null;
+}
+
+async function submitProject(event) {
+  event.preventDefault();
+  const button = $("#project-submit");
+  const errorElement = $("#project-error");
+  button.disabled = true;
+  errorElement.hidden = true;
+
+  // Uppercased here so typing "orc" is not a refusal a person has to read and
+  // correct — the server's rule is unchanged, this only spares the round trip.
+  const key = $("#project-key").value.trim().toUpperCase();
+  const timezone = $("#project-timezone").value.trim();
+
+  try {
+    const project = await api("/projects", {
+      method: "POST",
+      body: {
+        key,
+        name: $("#project-name").value.trim(),
+        ...(timezone ? { timezone } : {}),
+      },
+    });
+    closeProjectForm();
+    await refreshProjects();
+    // Straight into the board that was just made: creating a project is
+    // something people do in order to put work in it.
+    await enterProject(project.key);
+  } catch (error) {
+    errorElement.textContent = error.message || "프로젝트를 만들지 못했습니다.";
+    errorElement.hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function refreshCreateAffordance() {
   $("#new-issue").hidden = !canCreate();
 }
@@ -1891,8 +2067,9 @@ function openCreate() {
   $("#create-error").hidden = true;
 
   const select = $("#create-project");
-  const projects = [...new Set(state.issues.map((issue) => issue.key.split("-")[0]))];
-  const options = projects.length > 0 ? projects : [$("#project-filter")?.value].filter(Boolean);
+  // The registry again, for the same reason: the first issue of a new project
+  // could not be created while this list came from the issues that existed.
+  const options = state.projects.map((project) => project.key);
   select.replaceChildren();
   for (const project of options) {
     const option = element("option", "", project);
@@ -1901,7 +2078,7 @@ function openCreate() {
   }
   // The context the person was looking at is the default, and a question with
   // one possible answer is not worth asking.
-  const filtered = $("#project-filter")?.value;
+  const filtered = state.project ?? $("#project-filter")?.value;
   if (filtered && options.includes(filtered)) select.value = filtered;
   select.disabled = options.length <= 1;
 

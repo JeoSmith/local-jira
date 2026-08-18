@@ -45,12 +45,16 @@ import {
   type IssueSummary,
 } from "./storage/board.ts";
 import { reconcileFull } from "./storage/external.ts";
+import { createProject, listProjects, type ProjectSummary } from "./domain/project.ts";
 
 const USAGE = `Usage:
   localjira doctor [--json]
   localjira init --project-key <KEY> --project-name <NAME> --timezone <TZ>
                  [--remote <NAME>] [--push] [--json]
   localjira repair-worktree [--remote <NAME>] [--json]
+
+  localjira project list [--json]
+  localjira project create --key <KEY> --name <NAME> [--timezone <TZ>] [--json]
 
   localjira index status|rebuild|reconcile [--json]
   localjira index rebuild [--json]
@@ -89,6 +93,9 @@ try {
       break;
     case "issue":
       await runIssueCommand(argv);
+      break;
+    case "project":
+      await runProjectCommand(argv);
       break;
     case "admin":
       runAdminCommand(argv);
@@ -231,6 +238,115 @@ async function runReconcileCommand(args: string[]): Promise<void> {
   } finally {
     await writable.close();
   }
+}
+
+/**
+ * Registering a project on a board that already exists (r30).
+ *
+ * `init` writes the first project and then refuses to write a second, because
+ * bootstrap owns creating a board and not editing one. This is the other half.
+ */
+async function runProjectCommand(args: string[]): Promise<void> {
+  const [sub, ...rest] = args;
+
+  if (sub === "list") {
+    const options = parseArgs(rest, new Set(), new Set(["--json"]));
+    const board = openBoard(process.cwd());
+    try {
+      const projects = listProjects(board);
+      if (options.flags.has("--json")) {
+        write(JSON.stringify(projects, null, 2));
+      } else {
+        printProjectTable(projects);
+      }
+    } finally {
+      board.close();
+    }
+    return;
+  }
+
+  if (sub === "create") {
+    const options = parseArgs(
+      rest,
+      new Set(["--key", "--name", "--timezone", "--token"]),
+      new Set(["--json"]),
+    );
+    const missing = ["--key", "--name"].filter((flag) => !options.values.has(flag));
+    if (missing.length > 0) {
+      process.stderr.write(`project create requires ${missing.join(", ")}\n${USAGE}`);
+      process.exitCode = 2;
+      return;
+    }
+
+    // Same order as `issue create`: who, on a read-only handle, before the
+    // single-writer lock (ADR-002), so a refusal never makes a writer wait.
+    const reader = openBoard(process.cwd());
+    let actor;
+    try {
+      const resolved = resolveCliActor(reader, {
+        token: presentedToken(options.values.get("--token")),
+        // No token scope covers creating a project, so the role decides —
+        // matching the server, where this route admits no PAT at all.
+        scope: null,
+      });
+      if (resolved.role !== "admin") {
+        process.stderr.write(
+          `Role "${resolved.role}" may not create projects. A project key is permanent ` +
+            "and goes to the shared branch, so only an admin may mint one.\n",
+        );
+        process.exitCode = 2;
+        return;
+      }
+      actor = resolved.actor;
+    } finally {
+      reader.close();
+    }
+
+    const writable = await openBoardForWriting(process.cwd());
+    try {
+      const project = await createProject(
+        writable,
+        {
+          key: options.values.get("--key") ?? "",
+          name: options.values.get("--name") ?? "",
+          timezone: options.values.get("--timezone"),
+        },
+        actor,
+      );
+      if (options.flags.has("--json")) {
+        write(JSON.stringify(project, null, 2));
+      } else {
+        write(`Created project ${project.key}`);
+        write("");
+        printProjectTable([project]);
+      }
+    } finally {
+      await writable.close();
+    }
+    return;
+  }
+
+  process.stderr.write(`Unknown project subcommand "${sub ?? ""}"\n${USAGE}`);
+  process.exitCode = 2;
+}
+
+function printProjectTable(projects: ProjectSummary[]): void {
+  if (projects.length === 0) {
+    write("No projects on this board.");
+    return;
+  }
+  const width = Math.max(...projects.map((p) => p.key.length), 3);
+  for (const project of projects) {
+    const sprint = project.activeSprint
+      ? `  ACTIVE ${project.activeSprint.id}`
+      : "";
+    write(
+      `${project.key.padEnd(width)}  ${String(project.open).padStart(3)} open / ` +
+        `${String(project.issues).padStart(3)} total  ${project.name ?? ""}${sprint}`,
+    );
+  }
+  write("");
+  write(`${projects.length} project(s)`);
 }
 
 async function runIssueCommand(args: string[]): Promise<void> {
